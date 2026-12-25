@@ -1,0 +1,1584 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>小恐龙 · STC89C52RC 真机 OLED 实时镜像</title>
+<style>
+    /* ==========================================================================
+       1. 全局变量与暗色工程工作台风格
+       ========================================================================== */
+    :root {
+      --bg-desk: #121519;
+      --bg-panel: #1a1f26;
+      --bg-card: #212731;
+      --border-subtle: #2e3744;
+      --text-main: #e6edf3;
+      --text-dim: #8b949e;
+      --accent-amber: #f59e0b;
+      --accent-cyan: #22d3ee;
+      --accent-green: #10b981;
+      --accent-red: #ef4444;
+      --pcb-green: #0f3d2e;
+      --pcb-green-dark: #0a291f;
+      --pcb-trace: rgba(45, 160, 115, 0.22);
+      --silkscreen: rgba(235, 245, 240, 0.82);
+      --gold-pad: #d4af37;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      --font-mono: "JetBrains Mono", "Fira Code", "Cascadia Code", Consolas, Monaco, monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background-color: var(--bg-desk);
+      background-image:
+        linear-gradient(rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+        radial-gradient(circle at 20% 20%, rgba(34, 211, 238, 0.06), transparent 45%),
+        radial-gradient(circle at 80% 80%, rgba(245, 158, 11, 0.05), transparent 45%);
+      background-size: 24px 24px, 24px 24px, 100% 100%, 100% 100%;
+      color: var(--text-main);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow-x: hidden;
+    }
+
+    /* 顶部工程栏 */
+    .workbench-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      padding: 12px 24px;
+      background: rgba(20, 24, 30, 0.9);
+      border-bottom: 1px solid var(--border-subtle);
+      backdrop-filter: blur(8px);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-badge {
+      background: linear-gradient(135deg, var(--accent-amber), #d97706);
+      color: #111;
+      font-family: var(--font-mono);
+      font-weight: 800;
+      font-size: 12px;
+      padding: 4px 8px;
+      border-radius: 6px;
+      letter-spacing: 0.5px;
+      box-shadow: 0 0 12px rgba(245, 158, 11, 0.3);
+    }
+
+    .brand h1 {
+      font-size: 16px;
+      font-weight: 600;
+      letter-spacing: 0.3px;
+    }
+
+    .brand-sub {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--accent-cyan);
+      opacity: 0.9;
+    }
+
+    .header-status {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--text-dim);
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: 999px;
+    }
+
+    .dot-live {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--accent-green);
+      box-shadow: 0 0 8px var(--accent-green);
+      animation: pulse-dot 2s infinite;
+    }
+
+    @keyframes pulse-dot {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.4; }
+    }
+
+    /* 主布局：左右分栏，窄屏上下 */
+    .workbench-main {
+      flex: 1;
+      display: grid;
+      grid-template-columns: minmax(0, 1.45fr) minmax(310px, 400px);
+      gap: 20px;
+      padding: 20px 24px 28px;
+      max-width: 1380px;
+      width: 100%;
+      margin: 0 auto;
+      align-items: start;
+    }
+
+    @media (max-width: 980px) {
+      .workbench-main {
+        grid-template-columns: 1fr;
+        padding: 14px;
+        gap: 16px;
+      }
+      .workbench-header {
+        padding: 10px 14px;
+      }
+    }
+
+    /* ==========================================================================
+       2. 左侧主舞台：高仿真 51 单片机 PCB 开发板
+       ========================================================================== */
+    .pcb-stage {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+    }
+
+    .pcb-board {
+      position: relative;
+      width: 100%;
+      max-width: 780px;
+      background:
+        radial-gradient(circle at 30% 25%, rgba(25, 110, 80, 0.35), transparent 60%),
+        linear-gradient(145deg, var(--pcb-green) 0%, var(--pcb-green-dark) 100%);
+      border: 2px solid #1b5e46;
+      border-radius: 18px;
+      padding: 26px 24px 24px;
+      box-shadow:
+        0 24px 50px rgba(0, 0, 0, 0.65),
+        inset 0 1px 1px rgba(255, 255, 255, 0.14),
+        inset 0 -3px 8px rgba(0, 0, 0, 0.5);
+      overflow: hidden;
+    }
+
+    /* PCB 铜箔走线装饰底纹 */
+    .pcb-traces {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0.55;
+      background-image:
+        repeating-linear-gradient(45deg, transparent, transparent 18px, var(--pcb-trace) 18px, var(--pcb-trace) 20px),
+        repeating-linear-gradient(-45deg, transparent, transparent 36px, rgba(45, 160, 115, 0.1) 36px, rgba(45, 160, 115, 0.1) 38px);
+    }
+
+    /* 四个角落螺丝孔 */
+    .screw-hole {
+      position: absolute;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #111519;
+      border: 3px solid var(--gold-pad);
+      box-shadow: inset 0 2px 4px rgba(0,0,0,0.9), 0 0 0 2px rgba(0,0,0,0.3);
+      z-index: 3;
+    }
+    .screw-tl { top: 10px; left: 10px; }
+    .screw-tr { top: 10px; right: 10px; }
+    .screw-bl { bottom: 10px; left: 10px; }
+    .screw-br { bottom: 10px; right: 10px; }
+
+    /* PCB 丝印标题 */
+    .pcb-silk-header {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 16px;
+      padding: 0 14px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--silkscreen);
+      letter-spacing: 0.8px;
+    }
+
+    /* 顶部区域：0.96寸 OLED 模块 + I2C 排针 + 电源状态灯 */
+    .pcb-top-row {
+      position: relative;
+      z-index: 2;
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 18px;
+      align-items: center;
+      margin-bottom: 20px;
+    }
+
+    @media (max-width: 640px) {
+      .pcb-top-row {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    /* 0.96 寸 OLED 模块 */
+    .oled-module {
+      background: linear-gradient(160deg, #162336, #0d1522);
+      border: 2px solid #283c58;
+      border-radius: 12px;
+      padding: 12px 14px 14px;
+      box-shadow:
+        0 10px 24px rgba(0, 0, 0, 0.55),
+        inset 0 1px 0 rgba(255, 255, 255, 0.1);
+      position: relative;
+    }
+
+    .oled-header-pins {
+      display: flex;
+      justify-content: center;
+      gap: 18px;
+      margin-bottom: 8px;
+    }
+
+    .pin-item {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+      font-family: var(--font-mono);
+      font-size: 9px;
+      color: #cbd5e1;
+    }
+
+    .pin-pad {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background: radial-gradient(circle, #333 35%, #d4af37 40%, #b8860b 100%);
+      border: 1px solid #111;
+      position: relative;
+    }
+
+    .pin-pad.wire-vcc::after { background: #ef4444; }
+    .pin-pad.wire-gnd::after { background: #475569; }
+    .pin-pad.wire-scl::after { background: #eab308; }
+    .pin-pad.wire-sda::after { background: #22d3ee; }
+
+    .pin-pad::after {
+      content: "";
+      position: absolute;
+      top: -12px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 3px;
+      height: 14px;
+      border-radius: 2px;
+      opacity: 0.85;
+    }
+
+    /* OLED 玻璃屏幕外框 */
+    .oled-bezel {
+      background: #040608;
+      border: 3px solid #1a1f24;
+      border-radius: 6px;
+      padding: 8px;
+      box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.95), 0 0 0 1px rgba(255,255,255,0.06);
+      position: relative;
+    }
+
+    #oledCanvas {
+      display: block;
+      width: 100%;
+      height: auto;
+      aspect-ratio: 2 / 1;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+      border-radius: 2px;
+      background: #030507;
+    }
+
+    .oled-footer-silk {
+      display: flex;
+      justify-content: space-between;
+      margin-top: 7px;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: rgba(203, 213, 225, 0.7);
+    }
+
+    /* 右侧小元件区：电源 LED、状态 LED、无源蜂鸣器、晶振 */
+    .pcb-peripherals {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      align-items: center;
+      padding: 10px 12px;
+      border: 1px dashed rgba(235, 245, 240, 0.25);
+      border-radius: 10px;
+      background: rgba(0, 0, 0, 0.14);
+    }
+
+    @media (max-width: 640px) {
+      .pcb-peripherals {
+        flex-direction: row;
+        justify-content: space-around;
+        flex-wrap: wrap;
+      }
+    }
+
+    /* 贴片 LED 组 */
+    .led-group {
+      display: flex;
+      gap: 14px;
+    }
+
+    .smd-led-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      font-family: var(--font-mono);
+      font-size: 9px;
+      color: var(--silkscreen);
+    }
+
+    .smd-led {
+      width: 14px;
+      height: 8px;
+      border-radius: 2px;
+      background: #2a2f35;
+      border: 1px solid #94a3b8;
+      transition: all 0.08s ease;
+    }
+
+    .smd-led.pwr-on {
+      background: #ef4444;
+      box-shadow: 0 0 10px #ef4444, 0 0 4px #fca5a5;
+    }
+
+    .smd-led.stat-on {
+      background: #22d3ee;
+      box-shadow: 0 0 10px #22d3ee, 0 0 4px #a5f3fc;
+    }
+
+    /* 无源蜂鸣器 */
+    .buzzer-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      font-family: var(--font-mono);
+      font-size: 9px;
+      color: var(--silkscreen);
+    }
+
+    .buzzer-body {
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 35%, #374151, #111827 70%);
+      border: 2px solid #4b5563;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.6);
+      transition: transform 0.06s ease, box-shadow 0.06s ease;
+    }
+
+    .buzzer-body::before {
+      content: "+";
+      position: absolute;
+      top: 3px;
+      left: 10px;
+      font-size: 10px;
+      color: rgba(255,255,255,0.6);
+    }
+
+    .buzzer-hole {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: #030712;
+      border: 1px solid #6b7280;
+      box-shadow: inset 0 2px 4px rgba(0,0,0,0.9);
+    }
+
+    .buzzer-body.beeping {
+      transform: scale(1.05);
+      box-shadow: 0 0 16px rgba(245, 158, 11, 0.75), 0 0 0 4px rgba(245, 158, 11, 0.25);
+      border-color: var(--accent-amber);
+    }
+
+    /* 11.0592MHz 晶振 */
+    .crystal-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      font-family: var(--font-mono);
+      font-size: 9px;
+      color: var(--silkscreen);
+    }
+
+    .crystal-can {
+      width: 56px;
+      height: 20px;
+      border-radius: 10px;
+      background: linear-gradient(180deg, #e2e8f0 0%, #94a3b8 50%, #cbd5e1 100%);
+      border: 1px solid #475569;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: var(--font-mono);
+      font-size: 8px;
+      font-weight: 700;
+      color: #1e293b;
+      box-shadow: 0 3px 6px rgba(0,0,0,0.45);
+    }
+
+    /* 中部区域：DIP-40 STC89C52RC 芯片 */
+    .pcb-mcu-row {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      justify-content: center;
+      margin-bottom: 22px;
+    }
+
+    .dip40-wrapper {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      width: 100%;
+      max-width: 520px;
+    }
+
+    .dip-pins {
+      display: flex;
+      justify-content: space-between;
+      width: 92%;
+      padding: 0 6px;
+    }
+
+    .dip-pin {
+      width: 7px;
+      height: 9px;
+      background: linear-gradient(90deg, #94a3b8, #f1f5f9, #64748b);
+      border-radius: 1px;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.6);
+    }
+
+    .dip40-body {
+      width: 100%;
+      height: 62px;
+      background: linear-gradient(180deg, #272c35 0%, #16191f 55%, #101217 100%);
+      border: 1px solid #3f4756;
+      border-radius: 4px;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 26px;
+      box-shadow: 0 8px 18px rgba(0,0,0,0.65), inset 0 1px 0 rgba(255,255,255,0.08);
+    }
+
+    /* DIP 芯片左侧半圆缺口 */
+    .dip40-body::before {
+      content: "";
+      position: absolute;
+      left: -1px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 12px;
+      height: 22px;
+      background: #0a291f;
+      border-radius: 0 12px 12px 0;
+      border: 1px solid #3f4756;
+      border-left: none;
+    }
+
+    .chip-text-main {
+      font-family: var(--font-mono);
+      color: rgba(226, 232, 240, 0.78);
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 1.5px;
+    }
+
+    .chip-text-sub {
+      font-family: var(--font-mono);
+      color: rgba(148, 163, 184, 0.55);
+      font-size: 10px;
+      text-align: right;
+      line-height: 1.35;
+    }
+
+    /* 底部区域：物理微动按键排（K1, K2, K3, RST） */
+    .pcb-buttons-row {
+      position: relative;
+      z-index: 2;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      padding: 14px 12px 10px;
+      background: rgba(0, 0, 0, 0.18);
+      border: 1px solid rgba(235, 245, 240, 0.18);
+      border-radius: 12px;
+    }
+
+    @media (max-width: 480px) {
+      .pcb-buttons-row {
+        grid-template-columns: repeat(2, 1fr);
+        gap: 10px;
+      }
+    }
+
+    .tact-btn-unit {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 7px;
+      user-select: none;
+      touch-action: manipulation;
+    }
+
+    .tact-switch {
+      width: 56px;
+      height: 56px;
+      border-radius: 10px;
+      background: linear-gradient(145deg, #cbd5e1, #64748b);
+      border: 2px solid #334155;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      position: relative;
+      box-shadow:
+        0 6px 12px rgba(0, 0, 0, 0.55),
+        inset 0 1px 1px rgba(255, 255, 255, 0.7);
+      outline: none;
+      padding: 0;
+    }
+
+    /* 四个金属铆钉角 */
+    .tact-switch::before {
+      content: "";
+      position: absolute;
+      inset: 4px;
+      border-radius: 6px;
+      border: 1px dashed rgba(30, 41, 59, 0.4);
+      pointer-events: none;
+    }
+
+    .tact-plunger {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 30%, #4b5563, #111827 75%);
+      border: 2px solid #0f172a;
+      box-shadow:
+        0 4px 0 #090d16,
+        0 6px 8px rgba(0, 0, 0, 0.6),
+        inset 0 1px 2px rgba(255, 255, 255, 0.25);
+      transition: transform 0.06s ease, box-shadow 0.06s ease;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #f8fafc;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+    }
+
+    .tact-switch.rst-btn .tact-plunger {
+      background: radial-gradient(circle at 35% 30%, #f87171, #b91c1c 75%);
+      border-color: #7f1d1d;
+      box-shadow: 0 4px 0 #450a0a, 0 6px 8px rgba(0, 0, 0, 0.6);
+    }
+
+    .tact-switch:active .tact-plunger,
+    .tact-switch.pressed .tact-plunger {
+      transform: translateY(3px) scale(0.96);
+      box-shadow: 0 1px 0 #090d16, 0 2px 3px rgba(0, 0, 0, 0.6);
+    }
+
+    .tact-label {
+      text-align: center;
+      font-family: var(--font-mono);
+      line-height: 1.25;
+    }
+
+    .tact-label strong {
+      display: block;
+      font-size: 12px;
+      color: #f8fafc;
+    }
+
+    .tact-label span {
+      font-size: 10px;
+      color: rgba(235, 245, 240, 0.7);
+    }
+
+    /* ==========================================================================
+       3. 右侧：硬件调试与教学监控面板
+       ========================================================================== */
+    .debug-panel {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      width: 100%;
+    }
+
+    .panel-card {
+      background: var(--bg-panel);
+      border: 1px solid var(--border-subtle);
+      border-radius: 14px;
+      padding: 14px 16px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+    }
+
+    .card-title {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-main);
+      margin-bottom: 12px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    }
+
+    .card-title-tag {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--accent-cyan);
+      background: rgba(34, 211, 238, 0.1);
+      padding: 2px 7px;
+      border-radius: 999px;
+      border: 1px solid rgba(34, 211, 238, 0.25);
+    }
+
+    /* IO 引脚电平监控列表 */
+    .io-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .io-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7px 10px;
+      background: var(--bg-card);
+      border: 1px solid rgba(255, 255, 255, 0.04);
+      border-radius: 8px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+    }
+
+    .io-pin-info {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .io-pin-name {
+      color: var(--accent-amber);
+      font-weight: 700;
+      min-width: 46px;
+    }
+
+    .io-pin-desc {
+      font-family: var(--font-sans);
+      font-size: 12px;
+      color: var(--text-dim);
+    }
+
+    .io-level-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 2px 8px;
+      border-radius: 6px;
+      font-weight: 700;
+      font-size: 11px;
+      min-width: 68px;
+      justify-content: center;
+      transition: all 0.06s ease;
+    }
+
+    .level-high {
+      background: rgba(16, 185, 129, 0.14);
+      color: #34d399;
+      border: 1px solid rgba(16, 185, 129, 0.35);
+    }
+
+    .level-low {
+      background: rgba(239, 68, 68, 0.18);
+      color: #f87171;
+      border: 1px solid rgba(239, 68, 68, 0.45);
+      box-shadow: 0 0 8px rgba(239, 68, 68, 0.25);
+    }
+
+    .level-pulse {
+      background: rgba(34, 211, 238, 0.16);
+      color: var(--accent-cyan);
+      border: 1px solid rgba(34, 211, 238, 0.4);
+    }
+
+    /* OLED 参数控制 */
+    .control-group {
+      margin-bottom: 12px;
+    }
+    .control-group:last-child {
+      margin-bottom: 0;
+    }
+
+    .control-label {
+      display: block;
+      font-size: 12px;
+      color: var(--text-dim);
+      margin-bottom: 7px;
+    }
+
+    .color-switcher {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+
+    .mode-btn {
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-dim);
+      border-radius: 8px;
+      padding: 8px 6px;
+      font-size: 12px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 5px;
+      transition: all 0.15s ease;
+    }
+
+    .mode-btn:hover {
+      border-color: #4b5563;
+      color: var(--text-main);
+    }
+
+    .mode-btn.active {
+      border-color: var(--accent-cyan);
+      background: rgba(34, 211, 238, 0.1);
+      color: var(--text-main);
+      font-weight: 600;
+    }
+
+    .swatch {
+      width: 28px;
+      height: 12px;
+      border-radius: 3px;
+      border: 1px solid rgba(255,255,255,0.2);
+    }
+    .swatch-yb { background: linear-gradient(180deg, #facc15 35%, #38bdf8 35%); }
+    .swatch-white { background: #f8fafc; }
+    .swatch-blue { background: #38bdf8; }
+
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 10px;
+      background: var(--bg-card);
+      border-radius: 8px;
+      margin-top: 8px;
+      font-size: 12px;
+    }
+
+    .switch-btn {
+      position: relative;
+      width: 40px;
+      height: 22px;
+      border-radius: 999px;
+      background: #374151;
+      border: none;
+      cursor: pointer;
+      transition: background 0.2s ease;
+    }
+
+    .switch-btn::after {
+      content: "";
+      position: absolute;
+      top: 3px;
+      left: 3px;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #fff;
+      transition: transform 0.2s ease;
+    }
+
+    .switch-btn.on {
+      background: var(--accent-cyan);
+    }
+
+    .switch-btn.on::after {
+      transform: translateX(18px);
+    }
+
+    /* MCU 运行状态网格 */
+    .mcu-stats-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .stat-box {
+      background: var(--bg-card);
+      border-radius: 8px;
+      padding: 8px 10px;
+      border: 1px solid rgba(255, 255, 255, 0.04);
+    }
+
+    .stat-label {
+      font-size: 11px;
+      color: var(--text-dim);
+      margin-bottom: 3px;
+    }
+
+    .stat-val {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text-main);
+    }
+
+    .stat-val.amber { color: var(--accent-amber); }
+    .stat-val.cyan { color: var(--accent-cyan); }
+
+    /* 按键说明 */
+    .keymap-list {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 6px;
+      font-size: 11px;
+      color: var(--text-dim);
+    }
+
+    .keymap-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    kbd {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      padding: 2px 5px;
+      background: #2b3340;
+      border: 1px solid #444f61;
+      border-radius: 4px;
+      color: #e6edf3;
+    }
+  </style>
+
+<style>
+  /* Linked-mirror additions; all original course styling above is reused. */
+  .mirror-main { grid-template-columns: minmax(0, 1.45fr) minmax(310px, 400px); }
+  @media (max-width: 980px) { .mirror-main { grid-template-columns: 1fr; } }
+  .dot-warn { background: #f59e0b; box-shadow: 0 0 8px #f59e0b; animation: pulse-dot 1s infinite; }
+  .dot-off { background: #ef4444; box-shadow: 0 0 8px #ef4444; animation: none; }
+  .level-idle { background: rgba(245, 158, 11, 0.14); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.38); }
+  .level-muted { background: rgba(148, 163, 184, 0.1); color: #94a3b8; border: 1px solid rgba(148, 163, 184, 0.25); }
+  .mirror-note {
+    position: relative; z-index: 2; margin-top: 18px; padding: 10px 14px;
+    border: 1px solid rgba(34, 211, 238, 0.28); border-radius: 10px;
+    background: rgba(8, 20, 28, 0.55); color: #cbe8f1;
+    font-size: 12px; line-height: 1.65; font-family: var(--font-mono);
+  }
+  .mirror-note b { color: var(--accent-cyan); }
+  .resync-btn {
+    width: 100%; margin-top: 10px; padding: 9px 10px; border-radius: 8px;
+    border: 1px solid rgba(34, 211, 238, 0.45); background: rgba(34, 211, 238, 0.1);
+    color: #e6f7fb; font-size: 12px; cursor: pointer;
+  }
+  .resync-btn:hover { background: rgba(34, 211, 238, 0.2); }
+  .readonly-tag { color: #fbbf24; }
+  .sound-row { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+  .sound-btn {
+    flex: 0 0 auto; min-width: 92px; padding: 8px 12px; border-radius: 8px;
+    border: 1px solid rgba(34, 211, 238, 0.45); background: rgba(34, 211, 238, 0.1);
+    color: #e6f7fb; font-size: 12px; cursor: pointer; transition: all 0.15s ease;
+  }
+  .sound-btn:hover { background: rgba(34, 211, 238, 0.2); }
+  .sound-btn.on { border-color: rgba(16, 185, 129, 0.6); background: rgba(16, 185, 129, 0.16); color: #d1fae5; }
+  .sound-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .sound-state { font-size: 12px; line-height: 1.5; color: var(--text-dim); font-family: var(--font-mono); }
+  .sound-label { flex: 0 0 auto; font-size: 12px; color: var(--text-dim); }
+  .sound-vol { flex: 1 1 auto; min-width: 0; accent-color: var(--accent-cyan); }
+  .sound-vol-val { flex: 0 0 38px; text-align: right; font-family: var(--font-mono); font-size: 12px; color: var(--text-main); }
+  .sound-events { display: flex; gap: 18px; margin-top: 10px; font-size: 12px; color: var(--text-dim); }
+  .sound-events b { color: var(--accent-amber); font-family: var(--font-mono); font-weight: 600; }
+  .sound-hint { margin-top: 8px; font-size: 11px; line-height: 1.65; color: var(--text-dim); }
+  /* Manual "connect development board" controls (HTTP stays local/read-only). */
+  .port-row { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+  .port-label { flex: 0 0 auto; font-size: 12px; color: var(--text-dim); }
+  .port-select {
+    flex: 1 1 auto; min-width: 0; padding: 8px 9px; border-radius: 8px;
+    border: 1px solid var(--border-subtle); background: #151b23; color: var(--text-main);
+    font: 12px var(--font-mono); outline: none;
+  }
+  .port-select:focus { border-color: var(--accent-cyan); box-shadow: 0 0 0 2px rgba(34, 211, 238, 0.16); }
+  .connect-actions { display: flex; gap: 8px; margin-top: 10px; }
+  .connect-btn {
+    flex: 1 1 auto; padding: 9px 12px; border-radius: 8px;
+    border: 1px solid rgba(16, 185, 129, 0.6);
+    background: linear-gradient(135deg, rgba(16, 185, 129, 0.28), rgba(34, 211, 238, 0.16));
+    color: #d1fae5; font-size: 13px; font-weight: 600; cursor: pointer; transition: all 0.15s ease;
+  }
+  .connect-btn:hover:not(:disabled) { background: linear-gradient(135deg, rgba(16, 185, 129, 0.42), rgba(34, 211, 238, 0.24)); }
+  .mini-btn {
+    flex: 0 0 auto; padding: 8px 10px; border-radius: 8px;
+    border: 1px solid var(--border-subtle); background: var(--bg-card); color: #cbd5e1;
+    font-size: 12px; cursor: pointer; transition: all 0.15s ease;
+  }
+  .mini-btn:hover:not(:disabled) { border-color: var(--accent-cyan); color: #e6f7fb; }
+  .disconnect-btn { border-color: rgba(239, 68, 68, 0.42); color: #fca5a5; }
+  .connect-btn:disabled, .mini-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .connect-msg { margin-top: 9px; font: 12px/1.6 var(--font-mono); color: var(--text-dim); word-break: break-word; }
+  .connect-msg.ok { color: #6ee7b7; }
+  .connect-msg.err { color: #fca5a5; }
+</style>
+</head>
+<body>
+  <header class="workbench-header">
+    <div class="brand">
+      <span class="brand-badge">8051 LIVE</span>
+      <div>
+        <h1>STC89C52RC + 0.96" OLED 小恐龙 · 真机实时镜像</h1>
+        <div class="brand-sub">真机 SSD1306 GDDRAM → UART 115200 8N1 → COM3 → Edge 实时画布（只读）</div>
+      </div>
+    </div>
+    <div class="header-status">
+      <span class="status-pill"><span class="dot-live dot-warn" id="liveDot"></span><span id="connText">正在连接真机…</span></span>
+      <span class="status-pill" id="displayText">OLED —</span>
+    </div>
+  </header>
+
+  <main class="workbench-main mirror-main">
+    <section class="pcb-stage" aria-label="真机 OLED 实时镜像">
+      <div class="pcb-board">
+        <div class="pcb-traces"></div>
+        <div class="screw-hole screw-tl"></div>
+        <div class="screw-hole screw-tr"></div>
+        <div class="screw-hole screw-bl"></div>
+        <div class="screw-hole screw-br"></div>
+        <div class="pcb-silk-header">
+          <span>STC89C52RC · DINO RUNNER · REAL BOARD MIRROR</span>
+          <span>READ-ONLY DISPLAY</span>
+        </div>
+
+        <div class="pcb-top-row">
+          <div class="oled-module">
+            <div class="oled-header-pins">
+              <div class="pin-item"><div class="pin-pad wire-gnd"></div><span>GND</span></div>
+              <div class="pin-item"><div class="pin-pad wire-vcc"></div><span>VCC</span></div>
+              <div class="pin-item"><div class="pin-pad wire-scl"></div><span>SCL</span></div>
+              <div class="pin-item"><div class="pin-pad wire-sda"></div><span>SDA</span></div>
+            </div>
+            <div class="oled-bezel">
+              <canvas id="oledCanvas" width="640" height="320"></canvas>
+            </div>
+            <div class="oled-footer-silk">
+              <span>0.96" OLED SSD1306</span>
+              <span>128×64 MONO · LIVE MIRROR</span>
+            </div>
+          </div>
+          <div class="pcb-peripherals">
+            <div class="led-group">
+              <div class="smd-led-wrap">
+                <div class="smd-led pwr-on" id="ledPwr"></div>
+                <span>PWR</span>
+              </div>
+            </div>
+            <div class="crystal-wrap">
+              <div class="crystal-can">11.0592M</div>
+              <span>Y1 XTAL</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="pcb-mcu-row">
+          <div class="dip40-wrapper">
+            <div class="dip-pins" id="dipPinsTop"></div>
+            <div class="dip40-body">
+              <div class="chip-text-main">STC89C52RC</div>
+              <div class="chip-text-sub">40I-PDIP40<br />512B RAM · 8K FLASH</div>
+            </div>
+            <div class="dip-pins" id="dipPinsBottom"></div>
+          </div>
+        </div>
+
+        <div class="mirror-note">
+          <b>这是真机屏幕，不是模拟器。</b> 单片机每更新一块 OLED 显存，就将该块经串口发出；本页面只读显示。下面的真机按键由板子自己采样，网页上的点击和电脑键盘不会控制真机。
+        </div>
+      </div>
+    </section>
+
+    <aside class="debug-panel" aria-label="真机镜像状态">
+      <div class="panel-card" id="boardConnectCard">
+        <div class="card-title"><span>开发板连接</span><span class="card-title-tag">USB-SERIAL</span></div>
+        <div class="port-row">
+          <label class="port-label" for="portSelect">串口</label>
+          <select class="port-select" id="portSelect" aria-label="选择开发板串口">
+            <option value="">正在检测串口…</option>
+          </select>
+          <button type="button" class="mini-btn" id="refreshPortsBtn">刷新</button>
+        </div>
+        <div class="connect-actions">
+          <button type="button" class="connect-btn" id="connectBtn">连接开发板</button>
+          <button type="button" class="mini-btn disconnect-btn" id="disconnectBtn" disabled>断开</button>
+        </div>
+        <div class="connect-msg" id="connectMsg" role="status" aria-live="polite">检测串口后，点击“连接开发板”。</div>
+      </div>
+
+      <div class="panel-card">
+        <div class="card-title"><span>真机链路状态</span><span class="card-title-tag">UART 115200 8N1</span></div>
+        <div class="io-list">
+          <div class="io-row"><div class="io-pin-info"><span class="io-pin-name">串口</span><span class="io-pin-desc">CH340 → 单片机 TX</span></div><span class="io-level-badge level-high" id="connSerial">—</span></div>
+          <div class="io-row"><div class="io-pin-info"><span class="io-pin-name">串口桥</span><span class="io-pin-desc">PC 接收线程</span></div><span class="io-level-badge level-idle" id="connLink">等待中</span></div>
+          <div class="io-row"><div class="io-pin-info"><span class="io-pin-name">OLED</span><span class="io-pin-desc">SSD1306 显示开关</span></div><span class="io-level-badge level-idle" id="connDisplay">—</span></div>
+          <div class="io-row"><div class="io-pin-info"><span class="io-pin-name">距上次</span><span class="io-pin-desc">收到真机数据块</span></div><span class="io-level-badge level-high" id="connAge">—</span></div>
+        </div>
+      </div>
+
+      <div class="panel-card">
+        <div class="card-title"><span>镜像是真实数据</span><span class="card-title-tag">NOT A SIMULATION</span></div>
+        <div class="mcu-stats-grid">
+          <div class="stat-box"><div class="stat-label">显存版本</div><div class="stat-val cyan" id="statVersion">—</div></div>
+          <div class="stat-box"><div class="stat-label">累计数据块</div><div class="stat-val amber" id="statBlocks">—</div></div>
+          <div class="stat-box"><div class="stat-label">画面更新速率</div><div class="stat-val cyan" id="statRate">—</div></div>
+          <div class="stat-box"><div class="stat-label">校验错误包</div><div class="stat-val" id="statBad">—</div></div>
+        </div>
+        <button type="button" class="resync-btn" id="resyncBtn">请真机重新发送整屏（可随时点击）</button>
+      </div>
+
+      <div class="panel-card">
+        <div class="card-title"><span>本机显示偏好</span><span class="card-title-tag">仅改网页外观</span></div>
+        <div class="control-group">
+          <span class="control-label">屏幕配色</span>
+          <div class="color-switcher">
+            <button type="button" class="mode-btn active" data-color="yb"><span class="swatch swatch-yb"></span><span>黄蓝双色</span></button>
+            <button type="button" class="mode-btn" data-color="white"><span class="swatch swatch-white"></span><span>纯白</span></button>
+            <button type="button" class="mode-btn" data-color="blue"><span class="swatch swatch-blue"></span><span>冰蓝</span></button>
+          </div>
+        </div>
+        <div class="toggle-row"><span>像素网格</span><button type="button" class="switch-btn on" id="toggleGrid" aria-pressed="true"></button></div>
+      </div>
+
+      <div class="panel-card">
+        <div class="card-title"><span>上位机音效（PC 发声）</span><span class="card-title-tag">WEB AUDIO</span></div>
+        <div class="sound-row">
+          <button type="button" class="sound-btn" id="soundToggle" aria-pressed="false">开启声音</button>
+          <span class="sound-state" id="soundState" role="status">未开启 · 浏览器需先点击</span>
+        </div>
+        <div class="sound-row">
+          <label class="sound-label" for="soundVol">音量</label>
+          <input type="range" class="sound-vol" id="soundVol" min="0" max="100" step="1" value="60" aria-label="上位机音效音量">
+          <span class="sound-vol-val" id="soundVolVal">60%</span>
+        </div>
+        <div class="sound-events">
+          <span>得分事件 <b id="evScoreCount">0</b></span>
+          <span>死亡事件 <b id="evDeathCount">0</b></span>
+        </div>
+        <div class="sound-hint">音符由本页 Web Audio 实时合成，从这台电脑的扬声器/耳机播放；单片机经镜像串口上报轻量事件供网页播放可选音效，板上无源蜂鸣器由固件独立驱动。静音后不会补播。</div>
+      </div>
+
+      <div class="panel-card">
+        <div class="card-title"><span>真机按键（在开发板上操作）</span><span class="card-title-tag readonly-tag">网页只读</span></div>
+        <div class="keymap-list">
+          <div class="keymap-item"><kbd>K1</kbd> 跳跃</div>
+          <div class="keymap-item"><kbd>K2</kbd> 按住缩小</div>
+          <div class="keymap-item"><kbd>K3</kbd> 开始 / 重启</div>
+          <div class="keymap-item"><kbd>K4</kbd> 自动挡开关</div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <script>
+  (function () {
+    'use strict';
+    var W = 128, H = 64, SCALE = 5;
+    var canvas = document.getElementById('oledCanvas');
+    var ctx = canvas.getContext('2d');
+    var fb = new Uint8Array(W * H);          // row-major for canvas drawing
+    var view = { color: 'yb', grid: true };
+    var lastVersion = -1, lastBlocks = 0, displayOn = false;
+    var updateTimes = [], lastDrawAt = 0;
+    function $(id) { return document.getElementById(id); }
+
+    // ---- Manual board connect/disconnect (serial port owned by local server) ----
+    var linkUi = { busy: false, busyLabel: '', localError: '', status: null };
+    function setConnectMessage(text, cls) {
+      var el = $('connectMsg');
+      el.textContent = text;
+      el.className = 'connect-msg' + (cls ? ' ' + cls : '');
+    }
+    function updateLinkUi(s) {
+      if (s !== undefined) linkUi.status = s;
+      s = linkUi.status;
+      var linkOk = !!(s && s.connected);
+      var busy = linkUi.busy;
+      $('connectBtn').disabled = busy;
+      $('refreshPortsBtn').disabled = busy;
+      $('disconnectBtn').disabled = busy || !linkOk;
+      $('connectBtn').textContent = busy ? (linkUi.busyLabel || '处理中…') : (linkOk ? '重新连接' : '连接开发板');
+      if (busy) { setConnectMessage(linkUi.busyLabel || '正在处理…', ''); return; }
+      if (linkOk) { setConnectMessage('已连接 ' + (s.port || '') + ' · ' + s.baud + ' baud', 'ok'); return; }
+      var err = linkUi.localError || (s && s.error);
+      if (err) { setConnectMessage('连接失败：' + err, 'err'); return; }
+      if (s && s.connecting) { setConnectMessage('正在连接开发板…', ''); return; }
+      setConnectMessage('未连接：确认USB线并选择串口，点击“连接开发板”。', '');
+    }
+    function addPortOption(sel, value, label) {
+      var o = document.createElement('option');
+      o.value = value;
+      o.textContent = label;
+      sel.appendChild(o);
+    }
+    function loadPorts() {
+      return fetch('/api/ports', { cache: 'no-store' }).then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      }).then(function (d) {
+        var sel = $('portSelect');
+        var current = sel.value;
+        var want = d.port || current;
+        var seen = {};
+        while (sel.options.length) sel.remove(0);
+        (d.ports || []).forEach(function (p) {
+          seen[p.device] = true;
+          addPortOption(sel, p.device, p.device + (p.description ? ' — ' + p.description : ''));
+        });
+        if (want) {
+          if (!seen[want]) addPortOption(sel, want, want + (d.connected ? ' — 已连接' : ''));
+          sel.value = want;
+        } else if ((d.ports || []).length) {
+          sel.value = d.ports[0].device;
+        }
+        if (!sel.options.length) addPortOption(sel, '', '未检测到串口，插好USB后点刷新');
+        linkUi.localError = '';
+      }).catch(function (err) {
+        linkUi.localError = '无法读取串口列表：' + err.message;
+        updateLinkUi();
+      });
+    }
+    function postJson(url, body) {
+      return fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body || {})
+      }).then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (d) {
+          if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
+          return d;
+        });
+      });
+    }
+    $('connectBtn').addEventListener('click', function () {
+      if (linkUi.busy) return;
+      var port = $('portSelect').value;
+      linkUi.busy = true; linkUi.busyLabel = '正在连接开发板…'; linkUi.localError = '';
+      updateLinkUi();
+      postJson('/api/connect', port ? { port: port } : {}).then(function (d) {
+        linkUi.busy = false; linkUi.localError = '';
+        updateLinkUi({ connected: true, port: d.port, baud: d.baud });
+        refreshStatus();
+        loadPorts();
+      }).catch(function (err) {
+        linkUi.busy = false; linkUi.localError = err.message;
+        updateLinkUi({ connected: false });
+        refreshStatus();
+      });
+    });
+    $('disconnectBtn').addEventListener('click', function () {
+      if (linkUi.busy) return;
+      linkUi.busy = true; linkUi.busyLabel = '正在断开…'; linkUi.localError = '';
+      updateLinkUi();
+      postJson('/api/disconnect', {}).then(function () {
+        linkUi.busy = false; linkUi.localError = '';
+        updateLinkUi({ connected: false });
+        refreshStatus();
+        loadPorts();
+      }).catch(function (err) {
+        linkUi.busy = false; linkUi.localError = err.message;
+        updateLinkUi({ connected: false });
+        refreshStatus();
+      });
+    });
+    $('refreshPortsBtn').addEventListener('click', function () {
+      if (!linkUi.busy) loadPorts();
+    });
+
+    // Same DIP-40 decorative pins as the original course page.
+    (function initDipPins() {
+      var top = $('dipPinsTop'), bottom = $('dipPinsBottom');
+      for (var i = 0; i < 20; i++) {
+        var a = document.createElement('div'); a.className = 'dip-pin'; top.appendChild(a);
+        var b = document.createElement('div'); b.className = 'dip-pin'; bottom.appendChild(b);
+      }
+    })();
+
+    function drawScreen() {
+      ctx.fillStyle = '#04070a';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      if (!displayOn) return;                 // real SSD1306 is still off
+      var gap = view.grid ? 1 : 0;
+      var px = SCALE - gap;
+      for (var y = 0; y < H; y++) {
+        var onColor;
+        if (view.color === 'yb') onColor = y < 16 ? '#fde047' : '#38bdf8';
+        else if (view.color === 'white') onColor = '#f1f5f9';
+        else onColor = '#38bdf8';
+        for (var x = 0; x < W; x++) {
+          if (fb[y * W + x]) {
+            ctx.fillStyle = onColor;
+            ctx.fillRect(x * SCALE, y * SCALE, px, px);
+          } else if (view.grid) {
+            ctx.fillStyle = 'rgba(255,255,255,0.03)';
+            ctx.fillRect(x * SCALE, y * SCALE, px, px);
+          }
+        }
+      }
+    }
+
+    function unpack(pageMajor) {
+      // Board GDDRAM: byte at page*128+col, bit 0 = top row of that 8-row page.
+      for (var p = 0; p < 8; p++) {
+        for (var x = 0; x < W; x++) {
+          var v = pageMajor[p * 128 + x];
+          for (var bit = 0; bit < 8; bit++) fb[(p * 8 + bit) * W + x] = (v >> bit) & 1;
+        }
+      }
+    }
+
+    // ---- PC-hosted (web upper-computer) sound effects ----------------------
+    // The real board sends tiny score/death event frames over the mirror UART.
+    // This page turns them into Web Audio notes on THIS computer's speakers.
+    // Nothing here writes to the board or drives its on-board buzzer.
+    var soundUi = { btn: $('soundToggle'), state: $('soundState'), vol: $('soundVol'), volVal: $('soundVolVal') };
+    var audio = { ctx: null, filter: null, master: null, enabled: false, volume: 0.60, cursor: null, voices: [] };
+    var SOUND_LOWPASS_HZ = 3600;      // tames square/triangle harmonics without dulling the chime
+    var EVENT_POLL_MS = 30;
+    var MAX_EVENT_AGE_MS = 600;       // stale events (background tab, long stall) are never replayed late
+
+    function gainForVolume(v) { return Math.pow(v, 1.5); }
+
+    function setMasterTarget(value) {
+      if (!audio.master || !audio.ctx) return;
+      var now = audio.ctx.currentTime;
+      audio.master.gain.cancelScheduledValues(now);
+      audio.master.gain.setTargetAtTime(value, now, 0.015);
+    }
+
+    function updateSoundUi(note) {
+      if (!(window.AudioContext || window.webkitAudioContext)) {
+        soundUi.btn.textContent = '浏览器不支持';
+        soundUi.btn.disabled = true;
+        soundUi.state.textContent = '此浏览器没有 Web Audio';
+        return;
+      }
+      var live = !!(audio.enabled && audio.ctx && audio.ctx.state === 'running');
+      soundUi.btn.textContent = live ? '静音' : (audio.enabled ? '恢复声音' : '开启声音');
+      soundUi.btn.classList.toggle('on', live);
+      soundUi.btn.setAttribute('aria-pressed', String(live));
+      if (note) soundUi.state.textContent = note;
+      else if (live) soundUi.state.textContent = '已开启 · 等待真机事件';
+      else if (audio.enabled) soundUi.state.textContent = '浏览器暂停了音频 · 点击恢复';
+      else soundUi.state.textContent = '未开启 · 浏览器需先点击';
+      soundUi.volVal.textContent = Math.round(audio.volume * 100) + '%';
+    }
+
+    function ensureAudio() {
+      var Ctor = window.AudioContext || window.webkitAudioContext;
+      if (!Ctor) return false;
+      if (!audio.ctx) {
+        audio.ctx = new Ctor();
+        audio.filter = audio.ctx.createBiquadFilter();
+        audio.filter.type = 'lowpass';
+        audio.filter.frequency.value = SOUND_LOWPASS_HZ;
+        audio.filter.Q.value = 0.7;
+        audio.master = audio.ctx.createGain();
+        audio.master.gain.value = 0;
+        audio.filter.connect(audio.master);
+        audio.master.connect(audio.ctx.destination);
+        audio.ctx.onstatechange = function () { updateSoundUi(); };
+      }
+      return true;
+    }
+
+    function stopAllTones() {
+      if (!audio.ctx) return;
+      var now = audio.ctx.currentTime;
+      var voices = audio.voices.slice();
+      audio.voices.length = 0;
+      for (var i = 0; i < voices.length; i++) {
+        try { voices[i].osc.stop(now); } catch (e) {}
+      }
+    }
+
+    function playTone(freq, durMs, start, type, peak, attackMs, releaseMs) {
+      var ctx = audio.ctx;
+      var osc = ctx.createOscillator();
+      var env = ctx.createGain();
+      var dur = durMs / 1000;
+      var attack = Math.min(attackMs / 1000, dur * 0.4);
+      var release = Math.min(releaseMs / 1000, dur * 0.5);
+      var releaseAt = Math.max(start + attack, start + dur - release);
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, start);
+      env.gain.setValueAtTime(0.0001, start);                    // exponential ramps need > 0
+      env.gain.exponentialRampToValueAtTime(peak, start + attack);
+      env.gain.setValueAtTime(peak, releaseAt);
+      env.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+      osc.connect(env);
+      env.connect(audio.filter);
+      var voice = { osc: osc };
+      audio.voices.push(voice);
+      osc.onended = function () {
+        var idx = audio.voices.indexOf(voice);
+        if (idx >= 0) audio.voices.splice(idx, 1);
+      };
+      osc.start(start);
+      osc.stop(start + dur + 0.02);
+    }
+
+    // Score: crisp C7 (2093 Hz) 35 ms chime. At 60 points this is the only sound.
+    function playScore(start) {
+      playTone(2093.0, 35, start, 'square', 0.24, 3, 16);
+      return start + 0.035;
+    }
+
+    // Death: low heavy double hit D4 (293.66 Hz, 200 ms) -> 80 ms gap -> A3 (220 Hz, 250 ms)
+    // -> 100 ms gap -> original A-minor descending failure motif, ~0.9 s:
+    // E6 E6 D6 C6 B5 A5 (100/100/110/120/130/240 ms, 20 ms gaps). Total 1.53 s.
+    function playDeath(start) {
+      playTone(293.66, 200, start, 'triangle', 0.90, 6, 45);
+      var t = start + 0.280;
+      playTone(220.0, 250, t, 'triangle', 0.90, 6, 55);
+      t += 0.350;
+      playTone(1318.5, 100, t, 'triangle', 0.55, 3, 18);
+      t += 0.120;
+      playTone(1318.5, 100, t, 'triangle', 0.55, 3, 18);
+      t += 0.120;
+      playTone(1174.7, 110, t, 'triangle', 0.55, 3, 18);
+      t += 0.130;
+      playTone(1046.5, 120, t, 'triangle', 0.55, 3, 18);
+      t += 0.140;
+      playTone(987.8, 130, t, 'triangle', 0.55, 3, 18);
+      t += 0.150;
+      playTone(880.0, 240, t, 'triangle', 0.55, 3, 22);
+      return t + 0.240;
+    }
+
+    function playSoundForEvent(type, earliest) {
+      if (!audio.enabled || !audio.ctx || audio.ctx.state !== 'running') return earliest || 0;
+      var now = audio.ctx.currentTime + 0.012;   // small look-ahead for reliable scheduling
+      var start = earliest && earliest > now ? earliest : now;
+      if (type === 'score') return playScore(start);
+      if (type === 'death') return playDeath(start);
+      return earliest || 0;
+    }
+
+    soundUi.btn.addEventListener('click', function () {
+      if (!ensureAudio()) { updateSoundUi(); return; }
+      var ctx = audio.ctx;
+      if (audio.enabled && ctx.state === 'running') {
+        audio.enabled = false;
+        stopAllTones();
+        setMasterTarget(0);
+        updateSoundUi();
+        return;
+      }
+      audio.enabled = true;
+      setMasterTarget(gainForVolume(audio.volume));
+      var resumed = ctx.resume();
+      if (resumed && resumed.then) {
+        resumed.then(function () { updateSoundUi(); }, function () {
+          audio.enabled = false;
+          stopAllTones();
+          setMasterTarget(0);
+          updateSoundUi('浏览器未能启动音频 · 请再点一次');
+        });
+      }
+      updateSoundUi();
+    });
+
+    soundUi.vol.addEventListener('input', function () {
+      var v = Number(soundUi.vol.value);
+      if (!isFinite(v)) v = 60;
+      audio.volume = Math.max(0, Math.min(1, v / 100));
+      soundUi.volVal.textContent = Math.round(audio.volume * 100) + '%';
+      if (audio.enabled) setMasterTarget(gainForVolume(audio.volume));
+    });
+
+    // Event edges are polled independently of the 25 ms frame loop. The first
+    // request asks only for the current cursor, so opening/reloading the page
+    // never replays earlier chimes. Muted/stale events still advance the cursor.
+    function pollEvents() {
+      var url = audio.cursor === null ? '/api/events' : '/api/events?since=' + audio.cursor;
+      fetch(url, { cache: 'no-store' }).then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      }).then(function (data) {
+        if (!data || typeof data.seq !== 'number') return;
+        if (audio.cursor === null || data.reset || audio.cursor > data.seq) {
+          audio.cursor = data.seq;           // initial cursor or server restarted: no history replay
+          return;
+        }
+        var events = data.events || [];
+        var until = 0;
+        for (var i = 0; i < events.length; i++) {
+          var ev = events[i];
+          if (!ev || typeof ev.seq !== 'number' || ev.seq <= audio.cursor) continue;
+          audio.cursor = ev.seq;
+          if (typeof ev.t_ms === 'number' && typeof data.now_ms === 'number' &&
+              data.now_ms - ev.t_ms > MAX_EVENT_AGE_MS) continue;
+          until = playSoundForEvent(ev.type, until);
+        }
+        if (data.seq > audio.cursor) audio.cursor = data.seq;
+      }).catch(function () {
+        // Local server may still be starting; keep the cursor and retry.
+      }).then(function () { setTimeout(pollEvents, EVENT_POLL_MS); });
+    }
+
+    function updateRateLabel() {
+      var now = performance.now();
+      while (updateTimes.length && now - updateTimes[0] > 1000) updateTimes.shift();
+      $('statRate').textContent = updateTimes.length + ' 次/秒';
+      $('statVersion').textContent = lastVersion;
+      $('statBlocks').textContent = lastBlocks;
+    }
+
+    function getFrame() {
+      fetch('/api/frame', { cache: 'no-store' }).then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.arrayBuffer();
+      }).then(function (buf) {
+        if (buf.byteLength < 1040) throw new Error('short frame');
+        var dv = new DataView(buf);
+        var magic = String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3));
+        if (magic !== 'DINO') throw new Error('bad magic');
+        var disp = dv.getUint8(4);
+        var version = dv.getUint32(8, true);
+        var blocks = dv.getUint32(12, true);
+        if (version !== lastVersion) {
+          unpack(new Uint8Array(buf, 16, 1024));
+          lastVersion = version; lastBlocks = blocks;
+          var wasOn = displayOn;
+          displayOn = !!disp;
+          if (displayOn || wasOn) drawScreen();
+          var now = performance.now();
+          updateTimes.push(now);
+          lastDrawAt = now;
+          updateRateLabel();
+        }
+      }).catch(function (err) {
+        $('connText').textContent = '本地镜像服务未连接';
+        $('liveDot').className = 'dot-live dot-off';
+      }).then(function () { setTimeout(getFrame, 25); });
+    }
+
+    function setBadge(el, text, cls) { el.textContent = text; el.className = 'io-level-badge ' + cls; }
+
+    function refreshStatus() {
+      fetch('/api/status', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (s) {
+        var linkOk = !!s.connected;
+        updateLinkUi(s);
+        setBadge($('connSerial'), s.port || '—', linkOk ? 'level-high' : 'level-low');
+        setBadge($('connLink'), linkOk ? 'LIVE' : '断开', linkOk ? 'level-high' : 'level-low');
+        var disp = !!s.display_on;
+        setBadge($('connDisplay'), disp ? 'ON 0xAF' : 'OFF', disp ? 'level-high' : 'level-idle');
+        $('displayText').textContent = 'OLED ' + (disp ? 'ON' : 'OFF');
+        var age = s.last_rx_age_ms;
+        setBadge($('connAge'), age === null || age === undefined ? '—' : (age < 1000 ? age + ' ms' : (age / 1000).toFixed(1) + ' s'), linkOk ? 'level-high' : 'level-muted');
+        $('statBad').textContent = s.bad_packets;
+        if (s.event_counts) {
+          $('evScoreCount').textContent = s.event_counts.score || 0;
+          $('evDeathCount').textContent = s.event_counts.death || 0;
+        }
+        if (linkOk) {
+          $('connText').textContent = '真机实时镜像 · ' + s.baud + ' baud';
+          $('liveDot').className = 'dot-live';
+        } else {
+          $('connText').textContent = '等待真机串口…';
+          $('liveDot').className = 'dot-live dot-warn';
+        }
+      }).catch(function () {
+        setBadge($('connSerial'), '—', 'level-low');
+        setBadge($('connLink'), '离线', 'level-low');
+        setBadge($('connDisplay'), '—', 'level-muted');
+        setBadge($('connAge'), '—', 'level-muted');
+        $('connText').textContent = '本地镜像服务未连接';
+        $('displayText').textContent = 'OLED —';
+        $('liveDot').className = 'dot-live dot-off';
+        updateLinkUi({ connected: false });
+      });
+    }
+
+    document.querySelectorAll('.mode-btn').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        document.querySelectorAll('.mode-btn').forEach(function (b) { b.classList.remove('active'); });
+        btn.classList.add('active');
+        view.color = btn.dataset.color;
+        drawScreen();
+      });
+    });
+    var gridBtn = $('toggleGrid');
+    gridBtn.addEventListener('click', function () {
+      view.grid = !view.grid;
+      gridBtn.classList.toggle('on', view.grid);
+      gridBtn.setAttribute('aria-pressed', String(view.grid));
+      drawScreen();
+    });
+    $('resyncBtn').addEventListener('click', function () {
+      fetch('/api/request-full', { cache: 'no-store' }).then(function () { return fetch('/api/status', { cache: 'no-store' }); });
+    });
+
+    drawScreen();
+    updateSoundUi();
+    updateLinkUi();
+    loadPorts();
+    getFrame();
+    pollEvents();
+    refreshStatus();
+    // Ask once more when the page opens; the firmware replies with all pages.
+    fetch('/api/request-full', { cache: 'no-store' }).catch(function () {});
+    setInterval(refreshStatus, 500);
+  })();
+  </script>
+</body>
+</html>

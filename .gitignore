@@ -1,0 +1,34 @@
+# Local environments and secrets
+.venv/
+.venv-voice/
+venv/
+__pycache__/
+*.py[cod]
+*.local
+.env
+
+# Models and audio are downloaded or generated locally, never committed
+models/
+*.onnx
+*.pt
+*.bin
+*.wav
+*.mp3
+*.m4a
+
+# Runtime output and firmware build intermediates
+firmware/build/
+*.log
+*.jsonl
+*.lnk
+*.pyc
+.pytest_cache/
+.mypy_cache/
+*~
+
+# Editors and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
